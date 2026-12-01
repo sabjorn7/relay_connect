@@ -1,0 +1,120 @@
+--- a/index.ts
++++ b/index.ts
+@@ -9,7 +9,7 @@
+ //   stream_start → платный: покупатели backing-курса (без истёкшего доступа, если курс срочный)+автор;
+ //                 бесплатный: opt-in «Напомнить»+автор.
+ //   chat_message → сообщение зрителя: автору+со-ведущим; автора/ведущего: зрителям с доступом.
+-//   direct_message → участники чата (chats.users[]) МИНУС отправитель, с учётом users.send_notif.
++//   direct_message → участники чата (chats.users[]) МИНУС отправитель, с учётом категории Push.
+ //   Автор сообщения исключается. Для эфира — rate-limit 5 мин на (эфир, человек).
+ // ALLOWLIST (fail-closed): PUSH_ALLOWLIST пусто/не задано → никому (allowlist_empty); '*' → всем;
+ //   иначе только перечисленным user_id. PUSH_ENABLED!='true' → не шлём (disabled).
+@@ -120,7 +120,7 @@
+   return rec;
+ }
+ 
+-// /chats: получатели = участники чата минус отправитель, с учётом opt-out (send_notif===false).
++// /chats: получатели = участники чата минус отправитель, с учётом исключённых получателей.
+ export function pickDmRecipients(a) {
+   let rec = new Set();
+   for (const u of (a.users || [])) {
+@@ -153,6 +153,18 @@
+   return { title: truncate(title, 100), body: truncate(body, 150) };
+ }
+ // === /PURE LOGIC =============================================================
++
++type PushCategory = 'direct_message' | 'group_message' | 'club_message' | 'club_post' | 'stream';
++
++async function filterPushRecipients(ids: string[], category: PushCategory): Promise<string[]> {
++  const allowed: string[] = [];
++  for (const part of chunk(ids, CHUNK)) {
++    const rows = await dbGet(`push_notification_preferences?user_id=in.(${part.join(',')})&category=eq.${category}&enabled=is.false&select=user_id`, 'push_notification_preferences');
++    const optedOut = new Set(rows.map((row) => row.user_id));
++    allowed.push(...part.filter((id) => !optedOut.has(id)));
++  }
++  return allowed;
++}
+ 
+ // Общая рассылка: параллелизм + бюджет времени; прунит мёртвые подписки (404/410). Возвращает счётчики.
+ async function deliver(subs: any[], notif: string, urgency: 'high' | 'normal') {
+@@ -204,29 +216,15 @@
+   if (!chat) return json({ ok: true, event: 'direct_message', skipped: 'chat_not_found', counts: zero });
+ 
+   const users: string[] = Array.isArray(chat.users) ? chat.users.filter(Boolean) : [];
+-  const others = users.filter((u) => u && u !== msg.creator);
+-
+-  const optedOut = new Set<string>();
+-  let senderName = 'Пользователь';
+-  const lookupIds = Array.from(new Set([...others, msg.creator].filter(Boolean)));
+-  // чанки по 100 — большие группы иначе раздувают URL in.(...) и дают 502
+-  for (const c of chunk(lookupIds, CHUNK)) {
+-    const uRows = await dbGet(`users?id=in.(${c.join(',')})&select=id,Name,send_notif`, 'users');
+-    for (const u of uRows) {
+-      if (u.id === msg.creator && u.Name) senderName = u.Name;
+-      if (u.send_notif === false) optedOut.add(u.id);
+-    }
+-  }
+-
+-  const recipients = pickDmRecipients({ users, senderId: msg.creator, optedOut, allowAll: ALLOW_ALL, allowlist: ALLOWLIST });
+-  if (!recipients.size) return json({ ok: true, event: 'direct_message', counts: { ...zero } });
+-
+-  const ids = [...recipients];
++  const recipients = pickDmRecipients({ users, senderId: msg.creator, optedOut: undefined, allowAll: ALLOW_ALL, allowlist: ALLOWLIST }) as Set<string>;
++  const ids = await filterPushRecipients([...recipients], chat.is_group ? 'group_message' : 'direct_message');
++  if (!ids.length) return json({ ok: true, event: 'direct_message', counts: { ...zero } });
+   const subs = await fetchSubs(ids);
+   if (!subs.length) return json({ ok: true, event: 'direct_message', counts: { ...zero, recipients: ids.length } });
+ 
++  const sender = msg.creator ? (await dbGet(`users?id=eq.${msg.creator}&select=Name`, 'users'))[0] : undefined;
+   const { title, body } = dmNotifText({
+-    isGroup: !!chat.is_group, chatTitle: chat.title, senderName,
++    isGroup: !!chat.is_group, chatTitle: chat.title, senderName: sender?.Name,
+     text: msg.text, attachmentType: msg.attachment_type, hasAttachment: !!msg.attachment_url,
+   });
+   // data.url ведёт на конкретный чат (роутер /chats читает ?chat=). chatId — для tag в SW.
+@@ -257,7 +255,7 @@
+   try {
+     if (event === 'club_message' || event === 'club_post') {
+       if (!PUSH_CLUB_ENABLED) return json({ ok: true, event, disabled: true, counts: zero });
+-      return await handleClubEvent(event, (v as any).clubEventId, zero, { dbGet, fetchSubs, deliver, json, pickDmRecipients, allowAll: ALLOW_ALL, allowlist: ALLOWLIST });
++      return await handleClubEvent(event, (v as any).clubEventId, zero, { dbGet, fetchSubs, deliver, json, pickDmRecipients, filterPushRecipients, allowAll: ALLOW_ALL, allowlist: ALLOWLIST });
+     }
+     if (event === 'direct_message') return await handleDirectMessage(messageId, zero);
+ 
+@@ -296,7 +294,8 @@
+       reminders = new Set(rRows.map((r: any) => r.user_id).filter(Boolean));
+     }
+ 
+-    let recipients = pickRecipients({ event, authorId, isPaid, cohosts, buyers, reminders, senderId, allowAll: ALLOW_ALL, allowlist: ALLOWLIST });
++    const eligible = pickRecipients({ event, authorId, isPaid, cohosts, buyers, reminders, senderId, allowAll: ALLOW_ALL, allowlist: ALLOWLIST }) as Set<string>;
++    let recipients = new Set(await filterPushRecipients([...eligible], 'stream'));
+     if (!recipients.size) return json({ ok: true, event, counts: { ...zero } });
+ 
+     let skippedRate = 0;
+--- a/club.mjs
++++ b/club.mjs
+@@ -12,7 +12,7 @@
+         data: { url: `/club/?club=${clubId}` } };
+ }
+ export async function handleClubEvent(event, id, zero, deps) {
+-    const { dbGet, fetchSubs, deliver, json, pickDmRecipients, allowAll, allowlist } = deps;
++    const { dbGet, fetchSubs, deliver, json, pickDmRecipients, filterPushRecipients, allowAll, allowlist } = deps;
+     const skip = reason => json({ ok: true, event, skipped: reason, counts: zero });
+     const table = event === 'club_message' ? 'club_chat' : 'club_posts';
+     const cols = event === 'club_message' ? 'id,club,owner,deleted' : 'id,club,date_send';
+@@ -35,12 +35,12 @@
+     const optedOut = new Set(), users = [...ids];
+     for (let i = 0; i < users.length; i += 100) {
+         const part = users.slice(i, i + 100);
+-        const rows = await dbGet(`users?id=in.(${part.join(',')})&select=id,send_notif`, 'club_opt_out');
++        const rows = await dbGet(`users?id=in.(${part.join(',')})&select=id`, 'club_opt_out');
+         const present = new Set(rows.map(r => r.id));
+         for (const uid of part) if (!present.has(uid)) optedOut.add(uid);
+-        for (const row of rows) if (row.send_notif === false) optedOut.add(row.id);
+     }
+-    const recipients = [...pickDmRecipients({ users, senderId: sender, optedOut, allowAll, allowlist })];
++    const eligible = [...pickDmRecipients({ users, senderId: sender, optedOut, allowAll, allowlist })];
++    const recipients = await filterPushRecipients(eligible, event);
+     if (!recipients.length) return json({ ok: true, event, counts: zero });
+     const subs = await fetchSubs(recipients);
+     const result = subs.length ? await deliver(subs, JSON.stringify(clubNotification(event, record.club)), 'normal') : { sent: 0, failed: 0, pruned: 0, codes: {} };

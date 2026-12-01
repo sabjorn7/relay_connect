@@ -1,0 +1,192 @@
+--- a/src/_front/views/ChatsPage.vue
++++ b/src/_front/views/ChatsPage.vue
+@@ -24,8 +24,6 @@
+             <div class="pd-wrap">
+                 <h1 class="pd-hero__title" data-reveal>Чаты</h1>
+                 <p class="pd-hero__sub" data-reveal>Личные сообщения и группы с преподавателями и участниками сообщества.</p>
+-                <!-- Push-подписка — всем залогиненным; iPhone вне standalone получает подсказку «на Домой». -->
+-                <div class="pd-push" data-reveal><PushToggle /></div>
+             </div>
+         </header>
+ 
+@@ -313,7 +311,6 @@
+ import { listBlockedUserIds, blockUser, unblockUser, reportContent } from '@/_front/moderation/moderationApi.js';
+ import { uploadChatFile, validateFile, formatBytes, ACCEPT_ATTR, pickAudioFormat, audioRecordingSupported } from '@/_front/helpers/chatAttachments.js';
+ import VoiceMessagePlayer from '@/_front/components/VoiceMessagePlayer.vue';
+-import PushToggle from '@/_front/components/PushToggle.vue';
+ import { encodeBlobToMp3 } from '@/_front/helpers/mp3Encode.js';
+ 
+ const CHAT_COLS = 'id, user_1, user_2, users, read, sort_date, is_group, title, creator';
+@@ -931,7 +928,6 @@
+ .pd-hero { padding: 48px 0 24px; }
+ .pd-hero__title { margin: 0; font-weight: 800; font-size: clamp(2rem, 4.6vw, 3rem); line-height: 1.04; letter-spacing: -0.03em; }
+ .pd-hero__sub { margin: 14px 0 0; color: var(--ink-2); font-size: 1.08rem; }
+-.pd-push { margin-top: 16px; }
+ 
+ /* ── Chat shell ─────────────────────────────────────────────────────────── */
+ .pd-chat { display: grid; grid-template-columns: 340px 1fr; gap: 20px; height: 640px; }
+--- a/src/_front/views/StreamsPage.vue
++++ b/src/_front/views/StreamsPage.vue
+@@ -22,9 +22,6 @@
+                     <span v-if="displayState === 'scheduled' && detail.scheduled_at" class="sp-detail-when">🕐 Начало: {{ formatDateTime(detail.scheduled_at) }}</span>
+                     <button class="sp-btn sp-btn-secondary sp-share-btn" @click="shareStream">🔗 {{ shareMsg || 'Поделиться' }}</button>
+                 </div>
+-
+-                <!-- Push-подписка — всем залогиненным; iPhone вне standalone получает подсказку «на Домой». -->
+-                <div class="sp-detail-sub"><PushToggle /></div>
+ 
+                 <!-- Player / gate -->
+                 <div class="sp-player-wrap">
+@@ -458,7 +455,6 @@
+ // Fast auth: resolve the uid from the stored session/cookie synchronously (no stall-prone
+ // auth.getSession()), and wait out the session-restore race without flashing "no access".
+ import { readStoredSession, authCookieUser, waitForUid } from '@/_front/chrome/headerAccount.js';
+-import PushToggle from '@/_front/components/PushToggle.vue';
+ import { logClientEvent } from '@/_front/chrome/errorLogger.js';
+ 
+ const route = useRoute();
+--- a/src/_front/views/ProfileEditPage.vue
++++ b/src/_front/views/ProfileEditPage.vue
+@@ -7,7 +7,8 @@
+       re-upload deletes the old object; red trash deletes the photo (no confirm).
+     - one "Сохранить" UPDATE of Name/role/Description/username/city/socials, with username format + taken
+       validation and required Name. role: «Специалист» is stored as «Ученик».
+-    - privacy checkboxes toggle users.hide.{buy,my} and users.send_notif immediately.
++    - «Настройки уведомлений»: подписка браузера, категории Push и уведомления на почту;
++      «Настройки приватности»: checkboxes toggle users.hide.{buy,my} immediately.
+     - change password via supabaseAuth.updateUserPassword (verifies the old one).
+     - «Мои подписки / Мои подписчики» (subscriptions table) inline. «Моя страница» → /profile_page?user=me.
+       «Выйти» → signOut → /login. (The WeWeb email-change block was a no-op; intentionally omitted.)
+@@ -89,12 +90,31 @@
+                     </div>
+                 </div>
+ 
++                <!-- ── Notifications ────────────────────────────────── -->
++                <div class="pd-card" data-reveal>
++                    <h2 class="pd-card__title">Настройки уведомлений</h2>
++                    <PushToggle />
++                    <fieldset v-if="pushPrefsLoaded" class="pd-notif-types">
++                        <legend>Какие Push-уведомления получать</legend>
++                        <label v-for="[category, label] in PUSH_CATEGORIES" :key="category" class="pd-check">
++                            <input type="checkbox" v-model="pushPrefs[category]" :disabled="notifBusy[category]" @change="saveNotification(category)" />
++                            <span>{{ label }}</span>
++                        </label>
++                    </fieldset>
++                    <p v-else class="pd-msg" role="status">{{ pushPrefsError || 'Загружаем настройки Push…' }}</p>
++                    <button v-if="pushPrefsError" type="button" class="pd-link" @click="loadPushPreferences">Повторить загрузку</button>
++                    <label class="pd-check">
++                        <input type="checkbox" v-model="sendNotif" :disabled="!user.id || notifBusy.email" @change="saveNotification('email')" />
++                        <span>Получать уведомления о новых сообщениях на почту</span>
++                    </label>
++                    <p v-if="notifSaveError" class="pd-msg pd-msg--err" role="alert">{{ notifSaveError }}</p>
++                </div>
++
+                 <!-- ── Privacy ───────────────────────────────────── -->
+                 <div class="pd-card" data-reveal>
+                     <h2 class="pd-card__title">Настройки приватности</h2>
+                     <label class="pd-check"><input type="checkbox" v-model="hideBuy" @change="toggleHide('buy', hideBuy)" /> <span>Скрыть пройденные курсы в публичном профиле</span></label>
+                     <label class="pd-check"><input type="checkbox" v-model="hideMy" @change="toggleHide('my', hideMy)" /> <span>Скрыть созданные курсы в публичном профиле</span></label>
+-                    <label class="pd-check"><input type="checkbox" v-model="sendNotif" @change="toggleNotif" /> <span>Получать уведомления о новых сообщениях на почту</span></label>
+                 </div>
+ 
+                 <!-- ── Password ──────────────────────────────────── -->
+@@ -165,11 +185,20 @@
+ import { ref, reactive, onMounted, nextTick } from 'vue';
+ import { getSupabase, readStoredSession, authCookieUser, signOutUser } from '@/_front/chrome/headerAccount.js';
+ import { listBlockedUserIds, unblockUser } from '@/_front/moderation/moderationApi.js';
++import PushToggle from '@/_front/components/PushToggle.vue';
+ 
+ const STORAGE_URL = 'https://sb.meetgu.ru/storage/v1/object/public/profile//';
+ const BUCKET = 'profile';
+ const ROLES = ['Специалист', 'Спикер', 'Учебное заведение'];
+ const COLS = 'id, "Name", "Photo", role, "Description", username, city, email, vk_url, youtube_url, whatsapp_url, telegram_url, website_url, booking_url, send_notif, hide';
++const PUSH_PREFS_TABLE = 'push_notification_preferences';
++const PUSH_CATEGORIES = [
++    ['direct_message', 'Личные сообщения'],
++    ['group_message', 'Групповые чаты'],
++    ['club_message', 'Сообщения клубов'],
++    ['club_post', 'Новые посты клубов'],
++    ['stream', 'Трансляции и напоминания'],
++];
+ 
+ let sb = null;
+ const uid = ref(null);
+@@ -188,6 +217,11 @@
+ const hideBuy = ref(false);
+ const hideMy = ref(false);
+ const sendNotif = ref(false);
++const pushPrefs = reactive({});
++const pushPrefsLoaded = ref(false);
++const pushPrefsError = ref('');
++const notifBusy = reactive({});
++const notifSaveError = ref('');
+ 
+ const pwOld = ref('');
+ const pwNew = ref('');
+@@ -223,6 +257,7 @@
+         hideBuy.value = !!(row.hide && row.hide.buy);
+         hideMy.value = !!(row.hide && row.hide.my);
+     }
++    loadPushPreferences();
+     loadSubs();
+     loading.value = false;
+     await nextTick();
+@@ -313,11 +348,45 @@
+     } finally { photoBusy.value = false; }
+ }
+ 
++/* ── notification toggles (immediate) ────────────────────────────────────── */
++async function loadPushPreferences() {
++    pushPrefsError.value = '';
++    try {
++        const { data, error } = await sb.from(PUSH_PREFS_TABLE).select('category,enabled').eq('user_id', uid.value);
++        if (error) throw error;
++        const stored = new Map(data.map(({ category, enabled }) => [category, enabled]));
++        for (const [category] of PUSH_CATEGORIES) pushPrefs[category] = stored.get(category) ?? true;
++        pushPrefsLoaded.value = true;
++    } catch (_) {
++        pushPrefsError.value = 'Не удалось загрузить настройки Push.';
++    }
++}
++
++async function saveNotification(category) {
++    const isEmail = category === 'email';
++    const enabled = isEmail ? sendNotif.value : pushPrefs[category];
++    notifBusy[category] = true;
++    notifSaveError.value = '';
++    try {
++        if (isEmail) {
++            const { data, error } = await sb.from('users').update({ send_notif: enabled }).eq('id', uid.value).select('send_notif').single();
++            if (error) throw error;
++            user.send_notif = data.send_notif;
++        } else {
++            const { error } = await sb.from(PUSH_PREFS_TABLE).upsert({ user_id: uid.value, category, enabled });
++            if (error) throw error;
++        }
++    } catch (_) {
++        if (isEmail) sendNotif.value = !!user.send_notif;
++        else pushPrefs[category] = !enabled;
++        const label = isEmail ? 'Уведомления на почту' : PUSH_CATEGORIES.find(([key]) => key === category)[1];
++        notifSaveError.value = `Не удалось сохранить настройку «${label}». Попробуйте ещё раз.`;
++    } finally {
++        notifBusy[category] = false;
++    }
++}
++
+ /* ── privacy toggles (immediate) ────────────────────────────────────────── */
+-async function toggleNotif() {
+-    await sb.from('users').update({ send_notif: sendNotif.value }).eq('id', uid.value);
+-    user.send_notif = sendNotif.value;
+-}
+ async function toggleHide(key, val) {
+     const hide = { ...(user.hide || {}), [key]: val };
+     await sb.from('users').update({ hide }).eq('id', uid.value);
+@@ -426,6 +495,8 @@
+ .pd-msg--err { color: var(--red); }
+ .pd-msg--ok { color: var(--green); }
+ 
++.pd-notif-types { border: 0; padding: 0; min-inline-size: 0; margin: 14px 0 0; }
++.pd-notif-types legend { padding: 0; font-weight: 600; }
+ .pd-check { display: flex; align-items: center; gap: 12px; padding: 11px 0; cursor: pointer; font-size: 0.96rem; color: var(--ink); }
+ .pd-check input { width: 20px; height: 20px; accent-color: var(--blue); cursor: pointer; flex: none; }
+ .pd-check + .pd-check { border-top: 1px solid var(--line); }
