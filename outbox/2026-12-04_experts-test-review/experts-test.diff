@@ -1,0 +1,50 @@
+--- a/experts-test.html
++++ b/experts-test.html
+@@ -38 +38,5 @@
+-.hero p.lead{font-size:20px;color:var(--mute);margin:20px 0 28px;max-width:34ch}
++.hero p.lead{font-size:20px;color:var(--mute);margin:16px 0 12px;max-width:38ch}
++.hero-path{margin:0 0 20px;padding-left:1.25em}
++.hero-path li+li{margin-top:4px}
++#contact{scroll-margin-top:70px}
++#live .bul + .btn{margin-top:20px}
+@@ -42 +46,2 @@
+-.hope img{width:min(82%,340px);margin-left:auto;height:auto;transform-origin:50% 90%;animation:sway 5s ease-in-out infinite}
++.hope picture{display:block;width:min(82%,340px);margin-left:auto}
++.hope img{display:block;width:100%;height:auto;aspect-ratio:367/475;object-fit:contain}
+@@ -97 +102,6 @@
+-.hope{order:-1}.hope img{width:min(70%,280px)}.bubble{left:0;max-width:130px;font-size:18px}
++.hero{gap:20px;padding-top:24px}
++.hero > .dd{display:none}
++.hero h1{font-size:clamp(34px,8.5vw,54px)}
++.hero p.lead{font-size:18px}
++.hope picture{width:min(62%,240px);margin-inline:auto}
++.bubble{left:0;max-width:130px;font-size:18px}
+@@ -291,4 +301,8 @@
+-    <span class="tag">приглашение для экспертов в сфере оздоровления</span>
+-    <h1 style="margin-top:10px">Ваши знания. Ваша аудитория. <span class="mark">Ваши продажи</span></h1>
+-    <p class="lead">МитГуру берёт на себя эфиры, оплату и доступы. Вы занимаетесь тем, что умеете лучше всего: помогаете людям.</p>
+-    <div class="ctas"><a class="btn" href="https://meetgu.ru" target="_blank" rel="noopener">Открыть страницу эксперта</a><a class="btn alt" href="#how">Как это работает</a></div>
++    <h1>Ведите эфиры, продавайте курсы и развивайте клуб</h1>
++    <p class="lead">МитГуру берёт на себя оплату, доступ к материалам и техническую сторону эфиров.</p>
++    <ul class="hero-path">
++      <li><b>Бесплатный эфир</b> знакомит аудиторию с вами</li>
++      <li><b>После эфира</b> предложите зрителям свои курсы</li>
++      <li><b>Клуб по подписке</b> помогает работать с аудиторией регулярно</li>
++    </ul>
++    <div class="ctas"><a class="btn" href="#contact">Обсудить сотрудничество</a><a class="btn alt" href="#how">Как это работает</a></div>
+@@ -297 +311,3 @@
+-    <div class="bubble">Привет! Я Хоуп. Расскажу, чем мы можем быть вам полезны</div>
++    <picture>
++      <source media="(prefers-reduced-motion: reduce)" srcset="hope-still.png">
++      <source srcset="hope-wave.gif">
+@@ -298,0 +315 @@
++    </picture>
+@@ -354,0 +372 @@
++      <a class="btn" href="#contact">Обсудить сотрудничество</a>
+@@ -435,2 +453,2 @@
+-var hi=document.querySelector('.hope img'),hope=document.querySelector('.hope');
+-var tick=false,mx=0,my=0;
++var hi=document.querySelector('.hope img');
++var tick=false;
+@@ -439 +456,0 @@
+-if(hope&&!rm){hope.addEventListener('pointermove',function(e){var r=hope.getBoundingClientRect();mx=(e.clientX-r.left)/r.width-.5;my=(e.clientY-r.top)/r.height-.5;hi.style.animation='none';hi.style.transform='rotate('+(mx*8)+'deg) translate('+(mx*14)+'px,'+(my*10)+'px)';hi.style.transition='transform .15s'});hope.addEventListener('pointerleave',function(){hi.style.transition='transform .6s';hi.style.transform='';setTimeout(function(){hi.style.animation=''},650)})}
